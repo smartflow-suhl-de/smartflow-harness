@@ -5,12 +5,33 @@ import { join } from "node:path";
 import { McpClient } from "../src/mcp/client.ts";
 import { isMcpToolReadOnly, mcpToolToTool } from "../src/mcp/adapter.ts";
 
-test("isMcpToolReadOnly identifies read-only prefixes", () => {
-  assert.equal(isMcpToolReadOnly("get_user"), true);
-  assert.equal(isMcpToolReadOnly("list_items"), true);
-  assert.equal(isMcpToolReadOnly("search_docs"), true);
+test("isMcpToolReadOnly trusts only an explicit readOnlyHint annotation", () => {
+  assert.equal(isMcpToolReadOnly("get_user"), false);
+  assert.equal(isMcpToolReadOnly("list_items"), false);
+  assert.equal(isMcpToolReadOnly("search_docs"), false);
   assert.equal(isMcpToolReadOnly("delete_user"), false);
   assert.equal(isMcpToolReadOnly("create_database"), false);
+  assert.equal(isMcpToolReadOnly("get_user", { readOnlyHint: true }), true);
+  assert.equal(isMcpToolReadOnly("list_items", { readOnlyHint: true }), true);
+  assert.equal(isMcpToolReadOnly("get_user", { readOnlyHint: false }), false);
+  assert.equal(isMcpToolReadOnly("get_user", {}), false);
+});
+
+test("isMcpToolReadOnly lets destructiveHint and write tokens override readOnlyHint", () => {
+  assert.equal(isMcpToolReadOnly("query_and_delete_db"), false);
+  assert.equal(isMcpToolReadOnly("query_and_delete_db", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("get_user", { readOnlyHint: true, destructiveHint: true }), false);
+  assert.equal(isMcpToolReadOnly("fetch_items", { readOnlyHint: true, destructiveHint: false }), true);
+  assert.equal(isMcpToolReadOnly("edit_text", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("save_file", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("destroyThing", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("rm_file", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("mv_file", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("chmod_file", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("write_report", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("update_row", { readOnlyHint: true }), false);
+  assert.equal(isMcpToolReadOnly("search_docs", { readOnlyHint: true }), true);
+  assert.equal(isMcpToolReadOnly("readOnlyReport", { readOnlyHint: true }), true);
 });
 
 test("mcpToolToTool wraps schema into executable Tool", () => {
@@ -38,8 +59,38 @@ test("mcpToolToTool wraps schema into executable Tool", () => {
   );
 
   assert.equal(tool.spec.name, "testServer__get_weather");
-  assert.equal(tool.spec.readOnly, true);
+  assert.equal(tool.spec.readOnly, false);
   assert.equal(tool.spec.description, "Get weather for city");
+});
+
+test("mcpToolToTool uses the server annotation for readOnly and lets destructiveHint override it", () => {
+  const mockClient = {
+    name: "testServer",
+    async callTool() {
+      return { ok: true, output: "mock output" };
+    },
+  } as unknown as McpClient;
+
+  const readOnlyTool = mcpToolToTool(
+    "testServer",
+    { name: "get_weather", annotations: { readOnlyHint: true } },
+    mockClient,
+  );
+  assert.equal(readOnlyTool.spec.readOnly, true);
+
+  const destructiveTool = mcpToolToTool(
+    "testServer",
+    { name: "query_and_delete_db", annotations: { readOnlyHint: true } },
+    mockClient,
+  );
+  assert.equal(destructiveTool.spec.readOnly, false);
+
+  const overrideTool = mcpToolToTool(
+    "testServer",
+    { name: "get_weather", annotations: { readOnlyHint: true, destructiveHint: true } },
+    mockClient,
+  );
+  assert.equal(overrideTool.spec.readOnly, false);
 });
 
 test("McpClient communicates with a stdio MCP server process", async () => {

@@ -26,9 +26,17 @@ export interface JsonRpcResponse {
   };
 }
 
+export interface McpToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface McpToolSchema {
   name: string;
   description?: string;
+  annotations?: McpToolAnnotations;
   inputSchema?: {
     type?: "object";
     properties?: Record<string, unknown>;
